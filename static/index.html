@@ -1,0 +1,616 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>VisionAI – Object Detection</title>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --bg: #06090f;
+  --surface: #0b0f1a;
+  --card: #0f1624;
+  --border: #1a2540;
+  --green: #00ff88;
+  --cyan: #00d4ff;
+  --text: #e2e8f0;
+  --muted: #475569;
+  --label: #94a3b8;
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'DM Mono', monospace;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* Grid BG */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(0,255,136,0.025) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(0,255,136,0.025) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none; z-index: 0;
+}
+
+/* ─── HEADER ─────────────────────────────────────── */
+.header {
+  position: sticky; top: 0; z-index: 50;
+  border-bottom: 1px solid rgba(0,255,136,0.1);
+  background: rgba(6,9,15,0.9);
+  backdrop-filter: blur(12px);
+  padding: 14px 28px;
+  display: flex; align-items: center; justify-content: space-between;
+}
+.logo { display: flex; align-items: center; gap: 12px; }
+.logo-icon {
+  width: 38px; height: 38px;
+  background: linear-gradient(135deg, #00ff88, #00d4ff);
+  border-radius: 10px;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 20px;
+}
+.logo-text { font-family: 'Syne', sans-serif; font-weight: 800; font-size: 18px; letter-spacing: -0.02em; }
+.logo-text span { color: var(--green); }
+.logo-sub { font-size: 10px; color: var(--muted); letter-spacing: 0.1em; text-transform: uppercase; margin-top: 1px; }
+
+.status-pills { display: flex; gap: 8px; }
+.pill {
+  padding: 5px 13px;
+  border-radius: 100px;
+  font-size: 11px;
+  border: 1px solid rgba(255,255,255,0.08);
+  background: rgba(255,255,255,0.03);
+  color: var(--muted);
+  letter-spacing: 0.05em;
+}
+.pill.active {
+  border-color: rgba(0,255,136,0.3);
+  background: rgba(0,255,136,0.08);
+  color: var(--green);
+}
+.live-dot {
+  display: inline-block; width: 6px; height: 6px;
+  background: var(--green); border-radius: 50%;
+  margin-right: 5px;
+  animation: blink 1.5s infinite;
+}
+@keyframes blink { 0%,100%{opacity:1} 50%{opacity:0.3} }
+
+/* ─── LAYOUT ─────────────────────────────────────── */
+.main { position: relative; z-index: 1; max-width: 1180px; margin: 0 auto; padding: 28px 20px; display: grid; grid-template-columns: 1fr 380px; gap: 20px; }
+@media(max-width:860px){ .main{ grid-template-columns:1fr; } }
+
+/* ─── UPLOAD PANEL ───────────────────────────────── */
+.panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.panel-header {
+  padding: 16px 22px;
+  border-bottom: 1px solid var(--border);
+  display: flex; align-items: center; gap: 10px;
+  background: rgba(0,255,136,0.02);
+}
+.panel-num {
+  width: 24px; height: 24px;
+  background: linear-gradient(135deg, var(--green), var(--cyan));
+  border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 11px; font-weight: 700; color: #06090f;
+  font-family: 'Syne', sans-serif;
+}
+.panel-title { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 14px; }
+
+/* Drop zone */
+#dropZone {
+  cursor: pointer;
+  transition: all 0.2s;
+  position: relative;
+  min-height: 260px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--surface);
+  border: 2px dashed rgba(255,255,255,0.07);
+  margin: 20px;
+  border-radius: 14px;
+  overflow: hidden;
+}
+#dropZone.dragging { border-color: var(--green); background: rgba(0,255,136,0.04); }
+#dropZone.has-image { border-style: solid; border-color: rgba(0,255,136,0.2); cursor: default; min-height: auto; }
+
+.upload-placeholder { display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.upload-icon { font-size: 48px; filter: grayscale(1); opacity: 0.4; }
+.upload-text { font-family: 'Syne', sans-serif; font-weight: 700; color: var(--label); font-size: 15px; }
+.upload-sub { font-size: 11px; color: var(--muted); }
+.upload-btn-fake {
+  margin-top: 6px; padding: 8px 20px;
+  background: rgba(0,255,136,0.08);
+  border: 1px solid rgba(0,255,136,0.2);
+  border-radius: 100px; color: var(--green);
+  font-size: 12px; letter-spacing: 0.04em;
+}
+
+#previewImg {
+  width: 100%; display: block; border-radius: 12px;
+  max-height: 480px; object-fit: contain;
+  background: #0a0d15;
+}
+
+/* Scan overlay */
+#scanOverlay {
+  display: none;
+  position: absolute; inset: 0;
+  background: rgba(6,9,15,0.35);
+  border-radius: 12px;
+  overflow: hidden;
+}
+#scanOverlay.active { display: block; }
+.scan-line {
+  position: absolute; left:0; right:0; height:2px;
+  background: linear-gradient(90deg, transparent, var(--green), transparent);
+  box-shadow: 0 0 16px var(--green);
+  animation: scanMove 1.8s linear infinite;
+}
+@keyframes scanMove { 0%{top:-2px} 100%{top:100%} }
+.scan-grid {
+  position: absolute; inset: 0;
+  background: repeating-linear-gradient(0deg,
+    rgba(0,255,136,0.04) 0, rgba(0,255,136,0.04) 1px,
+    transparent 1px, transparent 5px);
+}
+.scan-label {
+  position: absolute; bottom: 14px; left:50%; transform: translateX(-50%);
+  background: rgba(0,0,0,0.85);
+  border: 1px solid rgba(0,255,136,0.35);
+  border-radius: 100px; padding: 6px 18px;
+  font-size: 11px; color: var(--green); letter-spacing: 0.12em;
+  display: flex; align-items: center; gap: 8px;
+}
+.spin { width:10px;height:10px; border:2px solid var(--green); border-top-color:transparent; border-radius:50%; animation:spin 0.7s linear infinite; }
+@keyframes spin { to{transform:rotate(360deg)} }
+
+/* Action bar */
+.action-bar {
+  padding: 0 20px 20px;
+  display: flex; gap: 10px;
+}
+#detectBtn {
+  flex: 1; padding: 14px;
+  background: linear-gradient(135deg, #00ff88, #00d4ff);
+  border: none; border-radius: 12px; cursor: pointer;
+  font-family: 'Syne', sans-serif; font-weight: 800;
+  font-size: 14px; color: #06090f; letter-spacing: 0.05em;
+  transition: transform 0.2s, box-shadow 0.2s;
+  display: none;
+}
+#detectBtn:hover { transform: translateY(-2px); box-shadow: 0 10px 30px rgba(0,255,136,0.3); }
+#detectBtn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+#resetBtn {
+  padding: 14px 18px;
+  background: rgba(255,255,255,0.04);
+  border: 1px solid var(--border);
+  border-radius: 12px; cursor: pointer;
+  color: var(--muted); font-size: 13px;
+  transition: all 0.2s; display: none;
+}
+#resetBtn:hover { border-color: rgba(255,100,100,0.3); color: #f87171; }
+
+/* Stats row */
+#statsRow {
+  display: none;
+  padding: 0 20px 20px;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 10px;
+}
+#statsRow.show { display: grid; }
+.stat-box {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+  text-align: center;
+}
+.stat-val {
+  font-family: 'Syne', sans-serif;
+  font-weight: 800; font-size: 22px;
+  background: linear-gradient(135deg, var(--green), var(--cyan));
+  -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+}
+.stat-lbl { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; margin-top: 3px; }
+
+/* ─── RIGHT PANEL / RESULTS ──────────────────────── */
+.results-panel { display: flex; flex-direction: column; gap: 16px; }
+
+.empty-state {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  padding: 40px 24px;
+  text-align: center;
+  color: var(--muted);
+}
+.empty-icon { font-size: 40px; margin-bottom: 12px; opacity: 0.4; }
+.empty-text { font-size: 13px; line-height: 1.6; }
+
+/* Object cards */
+.obj-card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 14px 16px;
+  animation: slideUp 0.4s ease both;
+  transition: border-color 0.2s;
+}
+.obj-card:hover { border-color: rgba(0,255,136,0.2); }
+@keyframes slideUp { from{opacity:0;transform:translateY(10px)} to{opacity:1;transform:translateY(0)} }
+
+.obj-top { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 10px; }
+.obj-info { display: flex; align-items: center; gap: 9px; }
+.obj-icon { font-size: 20px; }
+.obj-name { font-family: 'Syne', sans-serif; font-weight: 700; font-size: 14px; color: #f1f5f9; }
+.obj-cat {
+  display: inline-block; margin-top: 4px;
+  padding: 2px 9px; border-radius: 100px;
+  font-size: 10px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase;
+}
+.obj-conf {
+  padding: 5px 11px;
+  border-radius: 9px;
+  font-family: 'Syne', sans-serif; font-weight: 800; font-size: 15px;
+  min-width: 52px; text-align: center;
+}
+.conf-bar-bg {
+  width: 100%; height: 5px;
+  background: rgba(255,255,255,0.06); border-radius: 3px; overflow: hidden;
+}
+.conf-bar-fill {
+  height: 100%; border-radius: 3px;
+  transition: width 1s cubic-bezier(0.34,1.1,0.64,1);
+}
+
+/* Category colors */
+.cat-person    { color: #ff6b35; background: rgba(255,107,53,0.12);  border: 1px solid rgba(255,107,53,0.2); }
+.cat-animal    { color: #34d399; background: rgba(52,211,153,0.1);   border: 1px solid rgba(52,211,153,0.2); }
+.cat-vehicle   { color: #60a5fa; background: rgba(96,165,250,0.1);   border: 1px solid rgba(96,165,250,0.2); }
+.cat-food      { color: #ffd700; background: rgba(255,215,0,0.1);    border: 1px solid rgba(255,215,0,0.2); }
+.cat-object    { color: #a78bfa; background: rgba(167,139,250,0.1);  border: 1px solid rgba(167,139,250,0.2); }
+.cat-nature    { color: #00ff88; background: rgba(0,255,136,0.08);   border: 1px solid rgba(0,255,136,0.2); }
+.cat-electronics { color: #00d4ff; background: rgba(0,212,255,0.08); border: 1px solid rgba(0,212,255,0.2); }
+.cat-clothing  { color: #f472b6; background: rgba(244,114,182,0.1);  border: 1px solid rgba(244,114,182,0.2); }
+.cat-furniture { color: #d4b483; background: rgba(212,180,131,0.1);  border: 1px solid rgba(212,180,131,0.2); }
+.cat-other     { color: #94a3b8; background: rgba(148,163,184,0.1);  border: 1px solid rgba(148,163,184,0.2); }
+
+/* Category counts panel */
+.cat-panel {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 18px;
+  overflow: hidden;
+}
+.cat-row {
+  display: flex; align-items: center; gap: 10px;
+  padding: 10px 16px;
+  border-bottom: 1px solid var(--border);
+}
+.cat-row:last-child { border-bottom: none; }
+.cat-bar-bg { flex: 1; height: 4px; background: rgba(255,255,255,0.05); border-radius: 2px; overflow: hidden; }
+.cat-bar-fill { height: 100%; border-radius: 2px; }
+.cat-count { font-size: 12px; color: var(--muted); min-width: 20px; text-align: right; }
+
+/* Error */
+.error-box {
+  background: rgba(248,113,113,0.08);
+  border: 1px solid rgba(248,113,113,0.25);
+  border-radius: 12px; padding: 14px 16px;
+  color: #f87171; font-size: 13px;
+}
+</style>
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <div class="logo">
+    <div class="logo-icon">👁</div>
+    <div>
+      <div class="logo-text">Vision<span>AI</span></div>
+      <div class="logo-sub">Object Detection · YOLOv8</div>
+    </div>
+  </div>
+  <div class="status-pills">
+    <div class="pill">YOLOv8 Nano</div>
+    <div class="pill">COCO · 80 Classes</div>
+    <div class="pill active"><span class="live-dot"></span>Model Active</div>
+  </div>
+</div>
+
+<!-- Main -->
+<div class="main">
+
+  <!-- Left: Upload + Image -->
+  <div>
+    <div class="panel">
+      <div class="panel-header">
+        <div class="panel-num">1</div>
+        <div class="panel-title">Upload Image</div>
+      </div>
+
+      <!-- Drop Zone -->
+      <div id="dropZone"
+        ondragover="onDragOver(event)"
+        ondragleave="onDragLeave(event)"
+        ondrop="onDrop(event)"
+        onclick="onZoneClick(event)">
+
+        <div class="upload-placeholder" id="placeholder">
+          <div class="upload-icon">🖼️</div>
+          <div class="upload-text">Drag & Drop an Image</div>
+          <div class="upload-sub">or click to browse · JPG · PNG · WEBP</div>
+          <div class="upload-btn-fake">Select File</div>
+        </div>
+
+        <img id="previewImg" style="display:none" alt="preview" />
+
+        <!-- Scan overlay -->
+        <div id="scanOverlay">
+          <div class="scan-grid"></div>
+          <div class="scan-line"></div>
+          <div class="scan-label">
+            <div class="spin"></div>
+            RUNNING DETECTION...
+          </div>
+        </div>
+      </div>
+
+      <input type="file" id="fileInput" accept="image/*" style="display:none" onchange="onFileChange(event)">
+
+      <!-- Stats -->
+      <div id="statsRow">
+        <div class="stat-box">
+          <div class="stat-val" id="statTotal">0</div>
+          <div class="stat-lbl">Objects Found</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="statConf">0%</div>
+          <div class="stat-lbl">Avg Confidence</div>
+        </div>
+        <div class="stat-box">
+          <div class="stat-val" id="statTop">–</div>
+          <div class="stat-lbl">Top Category</div>
+        </div>
+      </div>
+
+      <!-- Buttons -->
+      <div class="action-bar">
+        <button id="detectBtn" onclick="runDetection()">🔍 &nbsp;Run Detection</button>
+        <button id="resetBtn" onclick="reset()">✕ Reset</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: Results -->
+  <div class="results-panel" id="resultsPanel">
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">🎯</div>
+      <div class="empty-text">
+        Upload an image and click<br>
+        <strong style="color:var(--green)">Run Detection</strong><br>
+        to detect objects
+      </div>
+    </div>
+  </div>
+
+</div><!-- /main -->
+
+<script>
+const CAT_ICONS = {
+  person:"👤", animal:"🐾", vehicle:"🚗", food:"🍽️",
+  object:"📦", nature:"🌿", building:"🏛️", electronics:"💻",
+  clothing:"👕", furniture:"🪑", other:"🔍"
+};
+const CAT_COLORS = {
+  person:"#ff6b35", animal:"#34d399", vehicle:"#60a5fa", food:"#ffd700",
+  object:"#a78bfa", nature:"#00ff88", electronics:"#00d4ff",
+  clothing:"#f472b6", furniture:"#d4b483", other:"#94a3b8"
+};
+
+let currentFile = null;
+
+// ── Drag & Drop ──────────────────────────────────────
+function onDragOver(e) {
+  e.preventDefault();
+  document.getElementById('dropZone').classList.add('dragging');
+}
+function onDragLeave(e) {
+  document.getElementById('dropZone').classList.remove('dragging');
+}
+function onDrop(e) {
+  e.preventDefault();
+  document.getElementById('dropZone').classList.remove('dragging');
+  const file = e.dataTransfer.files[0];
+  if (file && file.type.startsWith('image/')) loadFile(file);
+}
+function onZoneClick(e) {
+  if (!currentFile) document.getElementById('fileInput').click();
+}
+function onFileChange(e) {
+  const file = e.target.files[0];
+  if (file) loadFile(file);
+}
+
+function loadFile(file) {
+  currentFile = file;
+  const reader = new FileReader();
+  reader.onload = (e) => {
+    const img = document.getElementById('previewImg');
+    img.src = e.target.result;
+    img.style.display = 'block';
+    document.getElementById('placeholder').style.display = 'none';
+    document.getElementById('dropZone').classList.add('has-image');
+    document.getElementById('detectBtn').style.display = 'block';
+    document.getElementById('resetBtn').style.display = 'block';
+  };
+  reader.readAsDataURL(file);
+}
+
+// ── Detection ────────────────────────────────────────
+async function runDetection() {
+  if (!currentFile) return;
+
+  const btn = document.getElementById('detectBtn');
+  btn.disabled = true;
+  btn.textContent = '⏳  Detecting...';
+  document.getElementById('scanOverlay').classList.add('active');
+  clearResults();
+
+  const formData = new FormData();
+  formData.append('image', currentFile);
+
+  try {
+    const res  = await fetch('/detect', { method: 'POST', body: formData });
+    const data = await res.json();
+
+    if (data.error) {
+      showError(data.error);
+      return;
+    }
+
+    renderResults(data);
+
+  } catch (err) {
+    showError('Connection error. Make sure app.py is running.');
+  } finally {
+    document.getElementById('scanOverlay').classList.remove('active');
+    btn.disabled = false;
+    btn.textContent = '🔍  Run Detection';
+  }
+}
+
+function renderResults(data) {
+  // Update annotated image
+  if (data.annotated_img) {
+    document.getElementById('previewImg').src = 'data:image/jpeg;base64,' + data.annotated_img;
+  }
+
+  // Stats
+  document.getElementById('statTotal').textContent = data.total_objects;
+  document.getElementById('statConf').textContent   = data.avg_confidence + '%';
+  document.getElementById('statTop').textContent    = data.top_category || '–';
+  document.getElementById('statsRow').classList.add('show');
+
+  const panel = document.getElementById('resultsPanel');
+  panel.innerHTML = '';
+
+  if (data.total_objects === 0) {
+    panel.innerHTML = `<div class="empty-state"><div class="empty-icon">🤔</div><div class="empty-text">No objects detected.<br><small style="color:var(--muted)">Try a clearer image</small></div></div>`;
+    return;
+  }
+
+  // Category summary panel
+  if (Object.keys(data.category_counts).length > 0) {
+    const maxCount = Math.max(...Object.values(data.category_counts));
+    let catRows = Object.entries(data.category_counts)
+      .sort((a,b) => b[1]-a[1])
+      .map(([cat, cnt]) => {
+        const color = CAT_COLORS[cat] || '#94a3b8';
+        const icon  = CAT_ICONS[cat]  || '🔍';
+        const pct   = Math.round((cnt/maxCount)*100);
+        return `
+          <div class="cat-row">
+            <span style="font-size:16px">${icon}</span>
+            <span style="font-size:12px; color:var(--label); min-width:80px; text-transform:capitalize">${cat}</span>
+            <div class="cat-bar-bg"><div class="cat-bar-fill" style="width:${pct}%;background:${color}"></div></div>
+            <span class="cat-count">${cnt}</span>
+          </div>`;
+      }).join('');
+
+    const catPanel = document.createElement('div');
+    catPanel.className = 'panel';
+    catPanel.innerHTML = `
+      <div class="panel-header">
+        <div class="panel-num">2</div>
+        <div class="panel-title">Categories Found</div>
+      </div>
+      <div class="cat-panel" style="margin:16px;border-radius:12px">${catRows}</div>`;
+    panel.appendChild(catPanel);
+  }
+
+  // Object cards header panel
+  const objHeader = document.createElement('div');
+  objHeader.className = 'panel';
+  objHeader.innerHTML = `
+    <div class="panel-header">
+      <div class="panel-num">3</div>
+      <div class="panel-title">Detected Objects (${data.total_objects})</div>
+    </div>
+    <div style="padding:12px 16px;display:flex;flex-direction:column;gap:10px" id="objCards"></div>`;
+  panel.appendChild(objHeader);
+
+  const cardsContainer = objHeader.querySelector('#objCards');
+
+  data.detections.forEach((det, i) => {
+    const cat   = det.category || 'other';
+    const color = CAT_COLORS[cat] || '#94a3b8';
+    const icon  = CAT_ICONS[cat]  || '🔍';
+
+    const card = document.createElement('div');
+    card.className = 'obj-card';
+    card.style.animationDelay = (i * 0.06) + 's';
+    card.style.borderColor = color + '22';
+    card.innerHTML = `
+      <div class="obj-top">
+        <div class="obj-info">
+          <span class="obj-icon">${icon}</span>
+          <div>
+            <div class="obj-name">${det.label}</div>
+            <div class="obj-cat cat-${cat}">${cat}</div>
+          </div>
+        </div>
+        <div class="obj-conf" style="background:${color}15;border:1px solid ${color}33;color:${color}">${det.confidence}%</div>
+      </div>
+      <div class="conf-bar-bg">
+        <div class="conf-bar-fill" style="width:${det.confidence}%;background:linear-gradient(90deg,${color}99,${color})"></div>
+      </div>`;
+    cardsContainer.appendChild(card);
+  });
+}
+
+function clearResults() {
+  document.getElementById('resultsPanel').innerHTML = '';
+  document.getElementById('statsRow').classList.remove('show');
+}
+
+function showError(msg) {
+  document.getElementById('resultsPanel').innerHTML =
+    `<div class="error-box">❌ ${msg}</div>`;
+}
+
+function reset() {
+  currentFile = null;
+  const img = document.getElementById('previewImg');
+  img.src = ''; img.style.display = 'none';
+  document.getElementById('placeholder').style.display = 'flex';
+  document.getElementById('dropZone').classList.remove('has-image', 'dragging');
+  document.getElementById('detectBtn').style.display = 'none';
+  document.getElementById('resetBtn').style.display = 'none';
+  document.getElementById('statsRow').classList.remove('show');
+  document.getElementById('emptyState') && document.getElementById('resultsPanel').appendChild(createEmptyState());
+  clearResults();
+  document.getElementById('resultsPanel').innerHTML = `
+    <div class="empty-state" id="emptyState">
+      <div class="empty-icon">🎯</div>
+      <div class="empty-text">Upload an image and click<br><strong style="color:var(--green)">Run Detection</strong><br>to detect objects</div>
+    </div>`;
+  document.getElementById('fileInput').value = '';
+}
+</script>
+</body>
+</html>
